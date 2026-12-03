@@ -8,7 +8,6 @@ import (
 	"net/netip"
 	"os"
 	"regexp"
-	"strings"
 
 	"github.com/moby/locker"
 )
@@ -131,6 +130,14 @@ func Delete(path string, recs []Record) (retErr error) {
 
 	var buf bytes.Buffer
 
+	// Precompute the "\t<hosts>" suffix for each record once, instead of
+	// rebuilding it for every line. Using []byte lets us match against the
+	// scanner's bytes without allocating a string per line and record.
+	suffixes := make([][]byte, len(recs))
+	for i, r := range recs {
+		suffixes[i] = append([]byte{'\t'}, r.Hosts...)
+	}
+
 	s := bufio.NewScanner(f)
 	eol := []byte{'\n'}
 loop:
@@ -145,9 +152,9 @@ loop:
 			buf.Write(eol)
 			continue
 		}
-		for _, r := range recs {
-			if before, found := strings.CutSuffix(string(b), "\t"+r.Hosts); found {
-				if addr, err := netip.ParseAddr(strings.TrimSpace(before)); err == nil && addr == r.IP {
+		for i, r := range recs {
+			if before, found := bytes.CutSuffix(b, suffixes[i]); found {
+				if addr, err := netip.ParseAddr(string(bytes.TrimSpace(before))); err == nil && addr == r.IP {
 					continue loop
 				}
 			}
